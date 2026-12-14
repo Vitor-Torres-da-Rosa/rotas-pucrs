@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d4f85">
+</head>
+<body>
+<title>Rotas PUCRS</title>
+<meta name="claude:search" content="Navegador do campus da PUCRS em Porto Alegre: digite o número do prédio e o app desenha a rota a pé sobre o mapa oficial do campus, com tempo, distância e passo a passo. Funciona como um GPS estilo Waze ou Google Maps dentro do campus, com origem pela localização, por um prédio, portão ou toque no mapa.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool, campus wayfinding
+   IDEA a car navigator (Waze/Maps) laid over the official PUCRS printed campus map
+   PICTURE the campus map itself, full screen, with a bright route line drawn on it
+   COLOUR PUCRS navy ground for panels, map teal/green, route yellow with navy casing, red destination pin
+   TYPE Montserrat (same geometric lettering as the printed map)
+   LAYOUT map fills screen; search card on top, route sheet at bottom (phone) or left panel (laptop) */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1c30);--ink:light-dark(#0b1f3a,#eef3fa);--sub:light-dark(#4a5b72,#a8b6c9);--line:light-dark(#d8e0ea,#2a3d58);--soft:light-dark(#eef3f9,#16294a);--navy:#1d4f85;--acc:#ffc629;--red:#e5383b;--blue:#2f80ff;--sea:#21497a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--sea);color:var(--ink);font:15px/1.45 Montserrat,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab;background:#21497a}
+#stage.picking{cursor:crosshair}
+#world{position:absolute;left:0;top:0;width:961px;height:1168px;transform-origin:0 0;will-change:transform}
+#world img{position:absolute;inset:0;width:961px;height:1168px;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#ov{position:absolute;inset:0;width:961px;height:1168px;overflow:visible;pointer-events:none}
+.ui{position:fixed;z-index:5}
+#top{top:calc(env(safe-area-inset-top,0px) + 12px);left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));max-width:420px}
+.card{background:var(--bg);border-radius:16px;box-shadow:0 2px 10px rgba(5,20,45,.28)}
+#search{padding:10px 12px;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.dot{width:12px;height:12px;border-radius:50%;justify-self:center}
+.dot.o{background:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 30%,transparent)}
+.dot.d{background:var(--red);border-radius:50% 50% 50% 0;transform:rotate(-45deg)}
+.rail{grid-column:1;width:2px;height:10px;justify-self:center;background:repeating-linear-gradient(var(--sub) 0 2px,transparent 2px 4px)}
+.field{display:flex;align-items:center;gap:6px;border-radius:10px;background:var(--soft);padding:0 10px;height:44px}
+.field label{font-size:13px;color:var(--sub);white-space:nowrap;font-weight:600}
+.field input{border:0;background:transparent;color:var(--ink);font:600 16px Montserrat,system-ui,sans-serif;width:100%;height:100%;outline:none;text-transform:uppercase}
+.field input::placeholder{text-transform:none;color:var(--sub);font-weight:500}
+.field:focus-within{box-shadow:inset 0 0 0 2px var(--navy)}
+.ib{width:40px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.ib:hover{background:var(--soft)}
+.ib.on{background:var(--navy);color:#fff}
+.ib svg{width:22px;height:22px}
+#sug{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 12px 44px}
+#sug:empty{display:none}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 11px;font:600 13px Montserrat,sans-serif;cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--navy)}
+.chip b{font-weight:800;margin-right:4px}
+#toast{top:calc(env(safe-area-inset-top,0px) + 160px);left:50%;transform:translateX(-50%);background:#0b1f3a;color:#fff;padding:9px 14px;border-radius:999px;font-size:13px;font-weight:600;max-width:calc(100% - 32px);text-align:center}
+#fabs{top:calc(env(safe-area-inset-top,0px) + 160px);right:max(12px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:8px}
+#fabs button{width:48px;height:48px;border-radius:50%;border:0;background:var(--bg);color:var(--ink);box-shadow:0 2px 8px rgba(5,20,45,.3);display:grid;place-items:center;cursor:pointer;font:700 20px Montserrat,sans-serif}
+#fabs button.on{background:var(--blue);color:#fff}
+#fabs svg{width:22px;height:22px}
+#sheet{left:0;right:0;bottom:0;padding:8px max(16px,env(safe-area-inset-left,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-right,0px));border-radius:18px 18px 0 0;max-height:52%;display:flex;flex-direction:column}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 8px;border:0;padding:0;cursor:pointer}
+#sum{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center}
+#eta{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:#0f8a4b}
+:root[data-theme=dark] #eta{color:#4ad08a}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #eta{color:#4ad08a}}
+#meta{color:var(--sub);font-weight:600;font-size:14px}
+#dname{grid-column:1/-1;font-weight:700;font-size:15px;margin-top:4px}
+.go{grid-row:1/3;grid-column:2;display:flex;gap:8px}
+.btn{height:46px;padding:0 18px;border-radius:999px;border:0;font:700 15px Montserrat,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.btn.p{background:var(--navy);color:#fff}
+.btn.s{background:var(--soft);color:var(--ink)}
+.btn:active{transform:scale(.97)}
+#steps{list-style:none;margin:10px 0 0;padding:0;overflow:auto;border-top:1px solid var(--line)}
+#steps li{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+#steps li.cur{background:color-mix(in srgb,var(--acc) 22%,transparent);border-radius:10px}
+#steps .ic{width:36px;height:36px;border-radius:10px;background:var(--soft);display:grid;place-items:center}
+#steps .ic svg{width:22px;height:22px}
+#steps .m{color:var(--sub);font-weight:700;font-size:13px;white-space:nowrap;padding-right:6px}
+#sheet.min #steps{display:none}
+#empty{color:var(--sub);font-weight:600;padding:4px 0 6px}
+#nav{top:calc(env(safe-area-inset-top,0px) + 12px);left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));max-width:420px;background:#0f6b3f;color:#fff;border-radius:16px;padding:12px 14px;display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:center;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+#nav .big{width:48px;height:48px}
+#nav .big svg{width:48px;height:48px}
+#navd{font-size:24px;font-weight:800;line-height:1.1}
+#navt{font-size:16px;font-weight:600}
+@media (min-width:900px){
+#top{max-width:380px}
+#sheet{left:max(12px,env(safe-area-inset-left,0px));right:auto;width:380px;bottom:12px;border-radius:16px;max-height:calc(100% - 240px)}
+#nav{max-width:380px}
+}
+@media (prefers-reduced-motion:reduce){.dash{animation:none!important}}
+@keyframes flow{to{stroke-dashoffset:-24}}
+.dash{animation:flow 1s linear infinite}
+</style>
+
+<div id="stage"><div id="world"><img id="mapimg" src="mapa-pucrs.jpg" alt="Mapa do campus da PUCRS com os prédios numerados" draggable="false"><svg id="ov" viewBox="0 0 961 1168"></svg></div></div>
+
+<div class="ui card" id="top">
+  <div id="search">
+    <span class="dot o"></span>
+    <div class="field"><label for="from">De</label><input id="from" placeholder="Minha localização" autocomplete="off" spellcheck="false"></div>
+    <button class="ib" id="pick" title="Marcar onde estou tocando no mapa" aria-label="Marcar origem no mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></button>
+    <span class="rail"></span><span></span><span></span>
+    <span class="dot d"></span>
+    <div class="field"><label for="to">Para</label><input id="to" placeholder="Nº do prédio (ex.: 32, 99A, P3)" autocomplete="off" spellcheck="false" enterkeyhint="go"></div>
+    <button class="ib" id="swap" title="Inverter origem e destino" aria-label="Inverter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></button>
+  </div>
+  <div id="sug"></div>
+</div>
+
+<div class="ui" id="nav" hidden><div class="big" id="navi"></div><div><div id="navd"></div><div id="navt"></div></div></div>
+
+<div class="ui" id="toast" hidden></div>
+
+<div class="ui" id="fabs">
+  <button id="gps" title="Usar minha localização (GPS)" aria-label="Minha localização"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 3 3 10.5l7.5 2.9L13.4 21z"/></svg></button>
+  <button id="zin" aria-label="Aproximar">+</button>
+  <button id="zout" aria-label="Afastar">−</button>
+</div>
+
+<div class="ui card min" id="sheet">
+  <button class="grab" id="grab" aria-label="Mostrar ou esconder passos"></button>
+  <div id="empty" hidden>Digite o número do prédio para traçar a rota. Toque num prédio do mapa para escolher; segure o dedo no mapa para dizer onde você está.</div>
+  <div id="sum">
+    <div id="eta"></div>
+    <div class="go"><button class="btn p" id="start"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 4 21l8-4 8 4z"/></svg><span id="startl">Iniciar</span></button></div>
+    <div id="meta"></div>
+    <div id="dname"></div>
+  </div>
+  <ol id="steps"></ol>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const MW=961,MH=1168;
+/* ---------- buildings: id, name, centre x,y, door x,y (map px) ---------- */
+const B=[
+['1','Reitoria',440,522,440,552],['2','Prédio 2',600,418,557,425],['3','Prédio 3',604,457,557,457],['4','Salão de Atos',604,498,557,498],['5','Prédio 5',505,576,505,598],['6','Prédio 6',410,600,410,622],['7','Prédio 7',305,588,330,620],['8','Prédio 8',300,646,340,646],['9','Prédio 9',288,700,340,700],['10','Prédio 10',284,743,340,743],['11','Prédio 11',276,806,276,777],['12','Prédio 12',280,862,220,862],['13','Prédio 13',282,980,340,990],['14','Prédio 14',240,922,220,922],['15','Living 360°',400,725,400,690],['16','Biblioteca Central Ir. José Otão',495,670,495,603],['17','Prédio 17',540,860,560,788],['18','Prédio 18',618,850,655,850],['19','Prédio 19',618,968,655,968],['20','Prédio 20',558,672,580,672],['21','Prédio 21',620,750,620,775],['22','Prédio 22',435,890,462,890],['23','Capela',500,517,478,545],['30','Prédio 30',405,900,400,780],['32','Prédio 32',435,965,462,960],['33','Prédio 33',318,965,340,965],['40','Museu de Ciências e Tecnologia',172,650,212,650],['41','Centro de Eventos',155,795,212,798],['50','Prédio 50',605,560,557,560],
+['55','Prédio 55',366,172,366,172],['60','Hospital São Lucas',200,225,200,225],['63','Instituto do Cérebro',430,255,430,255],['64','Prédio 64',118,432,118,432],['65','Prédio 65',91,400,91,400],['69','Prédio 69',328,409,328,409],['75','Prédio 75',247,350,247,350],['79','Prédio 79',497,218,497,218],['80','Prédio 80',542,210,542,210],['81','Parque Esportivo',573,272,573,272],['82','Estádio e pista',748,195,748,195],['84','Prédio 84',573,180,573,180],
+['91A','Tecnopuc 91A',816,945,816,945],['91B','Tecnopuc 91B',805,875,805,875],['92A','Tecnopuc 92A',867,990,867,990],['93','Tecnopuc 93',872,875,872,875],['94','Tecnopuc 94',845,875,845,875],['95A','Tecnopuc 95A',775,802,775,802],['95C','Tecnopuc 95C',800,760,800,760],['95D','Tecnopuc 95D',760,766,760,766],['96A','Tecnopuc 96A',681,871,681,871],['96B','Tecnopuc 96B',731,860,731,860],['96C','Tecnopuc 96C',750,887,750,887],['96D','Tecnopuc 96D',766,872,766,872],['96E','Tecnopuc 96E',678,925,678,925],['96F','Tecnopuc 96F',728,900,728,900],['96G','Tecnopuc 96G',690,948,690,948],['96H','Tecnopuc 96H',677,937,677,937],['96I','Tecnopuc 96I',705,937,705,937],['96J','Tecnopuc 96J',745,945,745,945],['97','Tecnopuc 97',868,800,868,800],
+['98A','Tecnopuc 98A',800,662,800,662],['98B','Tecnopuc 98B',838,662,838,662],['98C','Tecnopuc 98C',838,710,838,710],['98D','Tecnopuc 98D',871,710,871,710],['98E','Tecnopuc 98E',800,710,800,710],['98F','Tecnopuc 98F',871,655,871,655],['98G','Tecnopuc 98G',871,612,871,612],['98H','Tecnopuc 98H',871,588,871,588],['98I','Tecnopuc 98I',805,612,805,612],['98J','Tecnopuc 98J',762,608,762,608],['98M','Tecnopuc 98M',805,588,805,588],['99A','Tecnopuc 99A (acesso)',700,802,700,802],['99E','Tecnopuc 99E',741,686,741,686]];
+const GATES={1:[125,618],2:[355,512],3:[542,425],4:[903,560],5:[903,830],6:[779,1034],7:[540,1045],8:[342,1088],9:[210,1100],10:[100,957],11:[838,55],12:[893,155],13:[727,275],14:[530,362],15:[257,480],16:[197,512]};
+for(const g in GATES){const[x,y]=GATES[g];B.push(['P'+g,'Portão '+g,x,y,x,y])}
+const BY=Object.fromEntries(B.map(b=>[b[0],b]));
+/* ---------- walkway graph ---------- */
+const N={PS:[308,545],SW1:[640,352],FI:[903,345],FN:[903,292],L1:[365,560],L2:[458,560],L3:[460,622],L4:[362,622],RC0:[460,600],RC1:[555,600],RC2:[582,600],RC3:[655,600],P3:[555,440],P3b:[555,533],R4a:[655,560],R98:[782,560],R98b:[782,630],R98c:[855,630],Y0:[400,682],W0:[218,622],W1:[340,622],M0:[218,775],M1:[340,775],M2:[400,775],M3:[462,775],M4:[540,775],M5:[582,775],R4b:[655,775],E1:[462,935],W2:[218,945],W3:[210,955],B1:[290,1100],BF:[903,1030],S17:[540,935],T0:[655,830],T1:[705,830],T2:[785,830],T3:[825,830],T4:[705,920],T5:[785,920],T6:[880,920],T7:[655,1037],R40:[125,650],R41:[125,755],N2:[495,305],N3:[450,185],N4:[395,70],N5:[600,115],N6:[720,62],N7:[300,262],N8:[195,310],N9:[140,378],N10:[165,455],N11:[880,105]};
+for(const g in GATES)N['G'+g]=GATES[g];
+const IPS='pela calçada da Av. Ipiranga',FIS='pela R. Prof. Cristiano Fischer',BEN='pela Av. Bento Gonçalves',RUA='pela Rua da Cultura',CHA='contornando o Chafariz';
+const X1='!Atravesse a Av. Ipiranga pela passarela',X2='!Atravesse a Av. Ipiranga',X3='!Atravesse a Av. Ipiranga na esquina da R. Cristiano Fischer';
+const E=[['G1','PS',IPS],['PS','G2',IPS],['G2','G3',IPS],['G3','SW1',IPS],['SW1','FI',IPS],['FI','G4',FIS],['G4','G5',FIS],['G5','BF',FIS],['FN','G12',FIS],['G12','N11'],['N11','G11'],
+['FI','FN',X3],['PS','G15',X1],['G3','G14',X2],['G16','G15',IPS],['G15','G14',IPS],['G14','G13',IPS],['G13','FN',IPS],
+['G14','N2'],['N2','N3'],['N3','N4'],['N3','N5'],['N5','N6'],['N6','G11'],['N3','N7'],['N7','N8'],['G15','N8'],['N8','N9'],['N9','N10'],['N10','G16'],
+['G2','L1'],['L1','L2',CHA],['L2','RC0',CHA],['RC0','L3',CHA],['L3','L4',CHA],['L4','L1',CHA],['RC0','RC1',RUA],['RC1','RC2',RUA],['RC2','RC3',RUA],
+['G3','P3'],['P3','P3b'],['P3b','RC1'],['G4','R98'],['R98','R4a'],['R4a','RC3'],['RC3','R4b'],['R4b','T0'],['R98','R98b'],['R98b','R98c'],
+['L4','Y0'],['L3','Y0'],['W0','W1'],['W1','L4'],['W1','M1'],['M1','G8'],['W0','M0'],['M0','W2'],['W2','W3'],['W3','G9'],['W3','G10'],
+['M0','M1'],['M1','M2'],['M2','M3'],['M3','M4'],['M4','M5'],['M5','R4b'],['M3','E1'],['M5','RC2'],['S17','G7'],
+['G9','B1',BEN],['B1','G8',BEN],['G8','G7',BEN],['G7','T7',BEN],['T7','G6',BEN],['G6','BF',BEN],
+['T0','T1'],['T1','T2'],['T2','T3'],['T3','G5'],['T1','T4'],['T4','T5'],['T5','T6'],['T5','G6'],['T0','T7'],['G1','R40'],['R40','R41'],['R41','M0']];
+/* ---------- map <-> GPS (control points matched against Google Maps; ~1 m per screenshot px) ---------- */
+const CP=[[285,510],[536,390],[903,320],[903,1030],[745,195],[172,650]],SP=[[210,812],[515,680],[838,635],[803,1258],[713,505],[185,905]];
+function fit(src,dst){const s=[0,0,0,0,0,0,0,0,0],bx=[0,0,0],by=[0,0,0];src.forEach((p,i)=>{const v=[p[0],p[1],1];for(let a=0;a<3;a++){for(let b=0;b<3;b++)s[a*3+b]+=v[a]*v[b];bx[a]+=v[a]*dst[i][0];by[a]+=v[a]*dst[i][1]}});
+ const det=m=>m[0]*(m[4]*m[8]-m[5]*m[7])-m[1]*(m[3]*m[8]-m[5]*m[6])+m[2]*(m[3]*m[7]-m[4]*m[6]);const D=det(s);
+ const solve=b=>[0,1,2].map(c=>{const m=s.slice();for(let r=0;r<3;r++)m[r*3+c]=b[r];return det(m)/D});
+ const ax=solve(bx),ay=solve(by),f=p=>[ax[0]*p[0]+ax[1]*p[1]+ax[2],ay[0]*p[0]+ay[1]*p[1]+ay[2]];
+ const res=src.map((p,i)=>{const q=f(p);return[dst[i][0]-q[0],dst[i][1]-q[1]]});
+ return p=>{const q=f(p);let w=0,cx=0,cy=0;src.forEach((c,i)=>{const d=(p[0]-c[0])**2+(p[1]-c[1])**2,k=1/(d+1);w+=k;cx+=k*res[i][0];cy+=k*res[i][1]});return[q[0]+cx/w,q[1]+cy/w]}}
+const toS=fit(CP,SP),toC=fit(SP,CP);
+const LAT0=-30.0583,LNG0=-51.17611,KLAT=9.11e-6,KLNG=1.048e-5;
+const geoToMap=(lat,lng)=>toC([185+(lng-LNG0)/KLNG,905-(lat-LAT0)/KLAT]);
+const meters=(a,b)=>{const p=toS(a),q=toS(b);return Math.hypot(p[0]-q[0],p[1]-q[1])*1.01};
+/* ---------- routing ---------- */
+function nearestOnGraph(p){let best=null;for(const[a,b,n]of E){const A=N[a],Bp=N[b],dx=Bp[0]-A[0],dy=Bp[1]-A[1],L=dx*dx+dy*dy;let t=L?((p[0]-A[0])*dx+(p[1]-A[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));const q=[A[0]+t*dx,A[1]+t*dy],d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(!best||d<best.d)best={d,q,a,b,n}}return best}
+function route(from,to){
+ const s=nearestOnGraph(from),t=nearestOnGraph(to),adj={},add=(u,v,n)=>{const w=meters(pt(u),pt(v));(adj[u]=adj[u]||[]).push([v,w,n]);(adj[v]=adj[v]||[]).push([u,w,n])};
+ const tmp={S:s.q,T:t.q},pt=k=>tmp[k]||N[k];
+ for(const[a,b,n]of E)add(a,b,n);
+ add('S',s.a,s.n);add('S',s.b,s.n);add('T',t.a,t.n);add('T',t.b,t.n);
+ if((s.a===t.a&&s.b===t.b))add('S','T',s.n);
+ const dist={S:0},prev={},done=new Set();const q=[['S',0]];
+ while(q.length){q.sort((x,y)=>x[1]-y[1]);const[u]=q.shift();if(done.has(u))continue;done.add(u);if(u==='T')break;for(const[v,w,n]of adj[u]||[]){const nd=dist[u]+w;if(dist[v]===undefined||nd<dist[v]){dist[v]=nd;prev[v]=[u,n];q.push([v,nd])}}}
+ const nodes=[],names=[];let k='T';while(k!=='S'){const[u,n]=prev[k];nodes.unshift(pt(k));names.unshift(n);k=u}nodes.unshift(pt('S'));
+ const pts=[from,...nodes,to],nm=[null,...names,null];
+ const P=[],M=[];pts.forEach((p,i)=>{if(P.length&&Math.hypot(p[0]-P[P.length-1][0],p[1]-P[P.length-1][1])<2){if(i<nm.length&&nm[i])M[M.length-1]=nm[i];return}P.push(p);if(i<pts.length-1)M.push(nm[i])});
+ return{pts:P,names:M};
+}
+const ang=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
+function steps(r,destLabel){
+ const out=[],P=r.pts;let cur=null;
+ for(let i=0;i<P.length-1;i++){const d=meters(P[i],P[i+1]),n=r.names[i]||'';
+  let turn=0;if(i>0){let da=ang(P[i],P[i+1])-ang(P[i-1],P[i]);while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;turn=da*180/Math.PI}
+  if(cur&&Math.abs(turn)<28&&n===cur.n){cur.d+=d;cur.end=i+1;continue}
+  cur={n,d,turn:i===0?null:turn,start:i,end:i+1,at:P[i]};out.push(cur)}
+ const dir=t=>t===null?'start':Math.abs(t)<28?'straight':t>0?(t<60?'slr':t>140?'uturn':'right'):(t>-60?'sll':t<-140?'uturn':'left');
+ const verb={start:'Siga',straight:'Continue',slr:'Mantenha-se à direita',sll:'Mantenha-se à esquerda',right:'Vire à direita',left:'Vire à esquerda',uturn:'Faça o retorno'};
+ const res=out.map(s=>{const k=dir(s.turn);let t;if(s.n.startsWith('!'))t=s.n.slice(1);else t=verb[k]+(s.n?' '+s.n:'');return{k:s.n.startsWith('!')?'cross':k,t,d:s.d,start:s.start,end:s.end}});
+ res.push({k:'end',t:'Você chegou: '+destLabel,d:0,start:P.length-1,end:P.length-1});return res}
+/* ---------- view ---------- */
+const stage=$('stage'),world=$('world'),ov=$('ov');
+let V={s:1,x:0,y:0};
+function apply(){world.style.transform=`translate(${V.x}px,${V.y}px) scale(${V.s})`;draw()}
+function clampV(){const w=stage.clientWidth,h=stage.clientHeight,m=120;V.s=Math.max(Math.min(w/MW,h/MH)*.8,Math.min(V.s,6));V.x=Math.min(w-m,Math.max(m-MW*V.s,V.x));V.y=Math.min(h-m,Math.max(m-MH*V.s,V.y))}
+function safeRect(){const w=stage.clientWidth,h=stage.clientHeight,wide=w>=900;const top=$('top').getBoundingClientRect(),sh=$('sheet').getBoundingClientRect();return wide?{l:sh.right+12,t:16,r:w-70,b:h-16}:{l:12,t:top.bottom+10,r:w-70,b:(sh.top||h)-10}}
+function fitTo(pts,maxS=3){const R=safeRect();let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])});const pad=30;x0-=pad;y0-=pad;x1+=pad;y1+=pad;const s=Math.min(maxS,(R.r-R.l)/(x1-x0),(R.b-R.t)/(y1-y0));V.s=s;V.x=(R.l+R.r)/2-s*(x0+x1)/2;V.y=(R.t+R.b)/2-s*(y0+y1)/2;apply()}
+function zoomAt(f,cx,cy){const ns=Math.max(.3,Math.min(6,V.s*f));V.x=cx-(cx-V.x)*ns/V.s;V.y=cy-(cy-V.y)*ns/V.s;V.s=ns;clampV();apply()}
+const toMap=(cx,cy)=>{const r=stage.getBoundingClientRect();return[(cx-r.left-V.x)/V.s,(cy-r.top-V.y)/V.s]};
+/* ---------- state ---------- */
+const S={origin:null,originLabel:'',originKind:'none',dest:null,gps:null,acc:0,route:null,steps:[],nav:false,sim:null,picking:false,cal:[0,0]};
+try{const c=JSON.parse(localStorage.getItem('pucCal')||'null');if(c)S.cal=c}catch(e){}
+function toast(t,ms=3200){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>el.hidden=true,ms)}
+function find(v){v=(v||'').trim().toUpperCase().replace(/^(PR[EÉ]DIO|PRED\.?)\s*/,'').replace(/^PORT[AÃ]O\s*/,'P').replace(/\s+/g,'');return BY[v]||null}
+function setDest(b){S.dest=b;$('to').value=b?b[0]:'';recompute(true)}
+function setOriginB(b){S.originKind='b';S.origin=[b[4],b[5]];S.originLabel=b[1];$('from').value=b[0];recompute(true)}
+function setOriginPt(p,label){S.originKind='pt';S.origin=p;S.originLabel=label;$('from').value='';$('from').placeholder=label;recompute(true)}
+function recompute(fit){
+ const has=S.origin&&S.dest;$('empty').hidden=!!has;$('sum').hidden=!has;$('steps').hidden=!has;
+ if(!has){S.route=null;S.steps=[];if(!S.dest&&!S.origin)$('empty').textContent='Digite o número do prédio para traçar a rota.';else if(!S.origin)$('empty').textContent='Diga onde você está: toque em ⌖ e marque no mapa, digite um prédio ou portão em “De”, ou use o GPS.';draw();if(fit&&S.dest)fitTo([[S.dest[2],S.dest[3]]],2);return}
+ S.route=route(S.origin,[S.dest[4],S.dest[5]]);S.steps=steps(S.route,S.dest[1]+(S.dest[1].includes(S.dest[0])?'':' (prédio '+S.dest[0]+')'));
+ renderSheet();draw();if(fit&&!S.nav)fitTo([...S.route.pts,[S.dest[2],S.dest[3]]])}
+function total(){return S.steps.reduce((a,s)=>a+s.d,0)}
+const fmtM=m=>m<1000?Math.max(5,Math.round(m/5)*5)+' m':(m/1000).toFixed(1).replace('.',',')+' km';
+function renderSheet(){const m=total(),min=Math.max(1,Math.round(m/75));const at=new Date(Date.now()+min*60000);
+ $('eta').textContent=min+' min';$('meta').textContent=fmtM(m)+' a pé · chegada '+at.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+ $('dname').textContent=(S.originLabel?S.originLabel+' → ':'')+S.dest[1];
+ $('startl').textContent=S.nav?'Parar':(S.originKind==='gps'?'Iniciar':'Simular');
+ $('steps').innerHTML=S.steps.map((s,i)=>`<li data-i="${i}"><span class="ic">${ICON(s.k,'var(--ink)')}</span><span>${esc(s.t)}</span><span class="m">${s.d?fmtM(s.d):''}</span></li>`).join('')}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function ICON(k,c){const p={start:'M12 3l6 16-6-4-6 4z',straight:'M12 3v18M6 9l6-6 6 6',right:'M6 21V11a4 4 0 0 1 4-4h9M15 3l4 4-4 4',left:'M18 21V11a4 4 0 0 0-4-4H5M9 3 5 7l4 4',slr:'M8 21v-7l9-9M11 5h6v6',sll:'M16 21v-7L7 5M13 5H7v6',uturn:'M8 21V9a4 4 0 0 1 8 0v4M12 10l4 4 4-4',cross:'M4 8h16M4 16h16M8 4v16M16 4v16',end:'M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'}[k];return`<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${p}"/></svg>`}
+/* ---------- overlay drawing ---------- */
+function draw(){const k=1/V.s;let h='';
+ if(S.dest){const[,,cx,cy]=S.dest;h+=`<circle cx="${cx}" cy="${cy}" r="${26*k+8}" fill="#e5383b" fill-opacity=".18" stroke="#e5383b" stroke-width="${2*k}"/>`}
+ if(S.route){const P=S.route.pts,d='M'+P.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L');
+  h+=`<path d="${d}" fill="none" stroke="#0b1f3a" stroke-width="${12*k}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity=".85"/><path d="${d}" fill="none" stroke="#ffc629" stroke-width="${7*k}" stroke-linecap="round" stroke-linejoin="round"/><path class="dash" d="${d}" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="${2.4*k}" stroke-dasharray="${6*k} ${18*k}" stroke-linecap="round" style="animation-duration:1s"/>`;
+  if(S.nav&&S.cur!=null){const s=S.steps[S.cur];if(s&&s.start>0){const p=P[s.start];h+=`<circle cx="${p[0]}" cy="${p[1]}" r="${9*k}" fill="#fff" stroke="#0f6b3f" stroke-width="${3*k}"/>`}}}
+ if(S.dest){const[,,,,dx,dy]=S.dest;const r=1.25*k;h+=`<g transform="translate(${dx} ${dy}) scale(${r})"><path d="M0 0c-3-9-13-14-13-24a13 13 0 0 1 26 0c0 10-10 15-13 24z" fill="#e5383b" stroke="#fff" stroke-width="2"/><circle cy="-24" r="5" fill="#fff"/></g>`}
+ if(S.origin){const[x,y]=S.origin;if(S.originKind==='gps'&&S.acc){const ar=S.acc/1.01/0.92;h+=`<circle cx="${x}" cy="${y}" r="${ar}" fill="#2f80ff" fill-opacity=".14" stroke="#2f80ff" stroke-opacity=".4" stroke-width="${k}"/>`}
+  h+=`<circle cx="${x}" cy="${y}" r="${11*k}" fill="#fff"/><circle cx="${x}" cy="${y}" r="${7.5*k}" fill="#2f80ff"/>`}
+ ov.innerHTML=h;
+ const sp=S.picking;stage.classList.toggle('picking',sp);$('pick').classList.toggle('on',sp)}
+/* ---------- gestures ---------- */
+const ptrs=new Map();let g=null,lp=null;
+stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+ if(ptrs.size===1){g={x:e.clientX,y:e.clientY,vx:V.x,vy:V.y,moved:false};clearTimeout(lp);lp=setTimeout(()=>{if(g&&!g.moved){g.long=true;const p=toMap(g.x,g.y);setOriginPt(p,'Ponto marcado no mapa');toast('Origem marcada aqui')}},550)}
+ else{clearTimeout(lp);const[a,b]=[...ptrs.values()];g={pinch:true,d:Math.hypot(a[0]-b[0],a[1]-b[1]),s:V.s,cx:(a[0]+b[0])/2,cy:(a[1]+b[1])/2,vx:V.x,vy:V.y,moved:true}}});
+stage.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId)||!g)return;ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+ if(g.pinch&&ptrs.size>=2){const[a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2,ns=Math.max(.3,Math.min(6,g.s*d/g.d)),r=stage.getBoundingClientRect();
+  V.s=ns;V.x=cx-r.left-(g.cx-r.left-g.vx)*ns/g.s;V.y=cy-r.top-(g.cy-r.top-g.vy)*ns/g.s;clampV();apply();return}
+ const dx=e.clientX-g.x,dy=e.clientY-g.y;if(!g.moved&&Math.hypot(dx,dy)>6){g.moved=true;clearTimeout(lp);S.follow=false}
+ if(g.moved&&!g.pinch){V.x=g.vx+dx;V.y=g.vy+dy;clampV();apply()}});
+function up(e){ptrs.delete(e.pointerId);clearTimeout(lp);if(!g)return;
+ if(!g.moved&&!g.long&&ptrs.size===0&&e.type==='pointerup')tap(toMap(e.clientX,e.clientY));
+ if(ptrs.size===0)g=null;else if(g.pinch){const[a]=[...ptrs.values()];g={x:a[0],y:a[1],vx:V.x,vy:V.y,moved:true}}}
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('wheel',e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)},{passive:false});
+function tap(p){
+ if(S.picking){S.picking=false;if(S.calibrating&&S.gpsRaw){S.cal=[p[0]-S.gpsRaw[0],p[1]-S.gpsRaw[1]];try{localStorage.setItem('pucCal',JSON.stringify(S.cal))}catch(e){}S.calibrating=false;useGps(S.gpsRaw);toast('GPS ajustado');return}setOriginPt(p,'Ponto marcado no mapa');return}
+ let best=null;for(const b of B){if(b[0][0]==='P')continue;const d=Math.hypot(b[2]-p[0],b[3]-p[1]);if(d<34&&(!best||d<best.d))best={b,d}}
+ if(best){setDest(best.b);toast(best.b[1]+(best.b[1].includes(best.b[0])?'':' · prédio '+best.b[0]))}}
+$('zin').onclick=()=>{const r=stage.getBoundingClientRect();zoomAt(1.5,r.width/2,r.height/2)};
+$('zout').onclick=()=>{const r=stage.getBoundingClientRect();zoomAt(1/1.5,r.width/2,r.height/2)};
+$('pick').onclick=()=>{S.picking=!S.picking;S.calibrating=false;draw();if(S.picking)toast('Toque no mapa onde você está')};
+$('grab').onclick=()=>$('sheet').classList.toggle('min');
+$('sum').addEventListener('click',e=>{if(!e.target.closest('button'))$('sheet').classList.toggle('min')});
+if(innerWidth>=900)$('sheet').classList.remove('min');
+/* ---------- search ---------- */
+function suggest(inp,which){const v=inp.value.trim().toUpperCase();const box=$('sug');if(!v){box.innerHTML='';return}
+ const vv=v.replace(/^(PR[EÉ]DIO|PORT[AÃ]O)\s*/,m=>m.startsWith('PORT')?'P':'');
+ const list=B.filter(b=>b[0].startsWith(vv)||b[1].toUpperCase().includes(v)).slice(0,8);
+ box.innerHTML=list.map(b=>`<button class="chip" data-id="${esc(b[0])}" data-w="${which}"><b>${esc(b[0])}</b>${b[1].startsWith('Prédio')||b[1].startsWith('Portão')?'':esc(b[1])}</button>`).join('')}
+$('sug').addEventListener('click',e=>{const c=e.target.closest('.chip');if(!c)return;const b=BY[c.dataset.id];$('sug').innerHTML='';if(c.dataset.w==='to'){setDest(b);$('to').blur()}else{setOriginB(b);$('from').blur()}});
+$('to').addEventListener('input',e=>{suggest(e.target,'to');const b=find(e.target.value);if(b&&!B.some(x=>x[0]!==b[0]&&x[0].startsWith(b[0])))setDest(b),$('sug').innerHTML=''});
+$('to').addEventListener('keydown',e=>{if(e.key==='Enter'){const b=find(e.target.value);if(b){setDest(b);$('sug').innerHTML='';e.target.blur()}else toast('Prédio “'+e.target.value+'” não está no mapa')}});
+$('from').addEventListener('input',e=>{suggest(e.target,'from');const b=find(e.target.value);if(b&&!B.some(x=>x[0]!==b[0]&&x[0].startsWith(b[0])))setOriginB(b),$('sug').innerHTML=''});
+$('from').addEventListener('keydown',e=>{if(e.key==='Enter'){const b=find(e.target.value);if(b){setOriginB(b);$('sug').innerHTML='';e.target.blur()}}});
+$('to').addEventListener('focus',e=>e.target.select());$('from').addEventListener('focus',e=>e.target.select());
+$('swap').onclick=()=>{if(!S.dest||!S.origin)return;const o=S.originKind==='b'?BY[$('from').value]:null;const d=S.dest;
+ if(o){S.dest=o;$('to').value=o[0];setOriginB(d)}else{toast('Para inverter, escolha um prédio como origem')}};
+/* ---------- GPS ---------- */
+function useGps(raw){const p=[raw[0]+S.cal[0],raw[1]+S.cal[1]];const inside=p[0]>-150&&p[0]<MW+150&&p[1]>-150&&p[1]<MH+150;
+ if(!inside){if(S.originKind==='gps'||S.wantGps){S.wantGps=false;toast('Você está fora do campus. Marque a origem no mapa ou digite um portão.',4500)}return}
+ S.originKind='gps';S.origin=p;S.originLabel='Sua localização';$('from').value='';$('from').placeholder='Minha localização';$('gps').classList.add('on');
+ if(S.nav&&S.dest&&meters(p,[S.dest[4],S.dest[5]])<15){stopNav();toast('Você chegou: '+S.dest[1]);}
+ recompute(S.wantGps);S.wantGps=false;if(S.nav)navUpdate()}
+let watch=null;
+function startGps(){if(!navigator.geolocation){toast('GPS indisponível aqui. Segure o dedo no mapa para marcar onde você está.',4500);return}
+ S.wantGps=true;toast('Procurando sua localização…');
+ if(watch!==null)navigator.geolocation.clearWatch(watch);
+ watch=navigator.geolocation.watchPosition(pos=>{S.acc=pos.coords.accuracy;S.gpsRaw=geoToMap(pos.coords.latitude,pos.coords.longitude);useGps(S.gpsRaw)},
+  err=>{S.wantGps=false;$('gps').classList.remove('on');toast('Não consegui usar o GPS nesta página. Segure o dedo no mapa ou digite um portão em “De”.',5000)},{enableHighAccuracy:true,maximumAge:3000,timeout:15000})}
+$('gps').onclick=()=>{if(S.originKind==='gps'&&S.gpsRaw){if(S.origin)fitTo([S.origin],3);S.picking=true;S.calibrating=true;draw();toast('Se o ponto azul estiver no lugar errado, toque onde você realmente está',4500);return}startGps()};
+/* ---------- navigation / simulation ---------- */
+function navUpdate(){const P=S.route.pts;let i=0;// current step = first step whose start point is ahead
+ const o=S.origin;let bi=0,bd=1e9;for(let j=0;j<P.length;j++){const d=Math.hypot(P[j][0]-o[0],P[j][1]-o[1]);if(d<bd){bd=d;bi=j}}
+ i=S.steps.findIndex(s=>s.start>=Math.max(1,bi));if(i<0)i=S.steps.length-1;S.cur=i;const s=S.steps[i];
+ const dist=meters(o,P[Math.min(s.start,P.length-1)]);
+ $('navi').innerHTML=ICON(s.k,'#fff');$('navd').textContent=s.k==='end'?fmtM(meters(o,[S.dest[4],S.dest[5]])):fmtM(dist);$('navt').textContent=s.t;
+ [...$('steps').children].forEach((li,j)=>li.classList.toggle('cur',j===i));
+ if(S.follow!==false){const R=safeRect(),s2=Math.max(V.s,2.4);V.s=s2;V.x=(R.l+R.r)/2-o[0]*s2;V.y=(R.t+R.b)/2-o[1]*s2;apply()}}
+function stopNav(){S.nav=false;cancelAnimationFrame(S.sim);S.sim=null;$('nav').hidden=true;$('top').hidden=false;S.cur=null;if(S.dest&&S.origin)renderSheet();draw()}
+$('start').onclick=()=>{if(S.nav){stopNav();if(S.simFrom){S.origin=S.simFrom.o;S.originKind=S.simFrom.k;S.simFrom=null;recompute(true)}return}
+ if(!S.route)return;S.nav=true;S.follow=true;$('top').hidden=true;$('nav').hidden=false;$('sheet').classList.add('min');renderSheet();
+ if(S.originKind==='gps'){navUpdate();return}
+ // simulate a walk along the route
+ const P=S.route.pts.map(p=>p.slice()),seg=[];let L=0;for(let i=0;i<P.length-1;i++){const d=meters(P[i],P[i+1]);seg.push(d);L+=d}
+ S.simFrom={o:S.origin,k:S.originKind};const speed=12;let t0=null;const fixed=S.route,fs=S.steps;
+ const tick=ts=>{if(!S.nav)return;if(t0===null)t0=ts;let m=(ts-t0)/1000*speed;if(m>=L){S.origin=P[P.length-1];draw();stopNav();S.origin=S.simFrom.o;S.originKind=S.simFrom.k;S.simFrom=null;recompute(true);toast('Você chegou: '+S.dest[1]);return}
+  let i=0;while(m>seg[i]){m-=seg[i];i++}const f=m/seg[i];S.origin=[P[i][0]+(P[i+1][0]-P[i][0])*f,P[i][1]+(P[i+1][1]-P[i][1])*f];S.route=fixed;S.steps=fs;navUpdate();draw();S.sim=requestAnimationFrame(tick)};
+ S.sim=requestAnimationFrame(tick)};
+$('steps').addEventListener('click',e=>{const li=e.target.closest('li');if(!li)return;const s=S.steps[+li.dataset.i];const p=S.route.pts[Math.min(s.start,S.route.pts.length-1)];S.follow=false;fitTo([p],3)});
+/* ---------- boot ---------- */
+new ResizeObserver(()=>{clampV();apply()}).observe(stage);
+function boot(){const r=stage.getBoundingClientRect();V.s=Math.min(r.width/MW,r.height/MH);V.x=(r.width-MW*V.s)/2;V.y=(r.height-MH*V.s)/2;apply();
+ // example so the screen opens working: from gate 2 to building 32
+ S.originKind='b';S.origin=[GATES[2][0],GATES[2][1]];S.originLabel='Portão 2';$('from').value='P2';S.dest=BY['32'];$('to').value='32';recompute(true);
+ toast('Exemplo: Portão 2 → prédio 32. Digite outro número em “Para”.',4000);
+ if(navigator.permissions&&navigator.permissions.query){navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')startGps()}).catch(()=>{})}}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+}
+</script>
+
+</body>
+</html>
